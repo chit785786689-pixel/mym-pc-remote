@@ -33,40 +33,55 @@ echo "==> 4. Converting classes to DEX with d8..."
   --output "$BUILD_DIR/dex" \
   $(find "$BUILD_DIR/classes" -name "*.class")
 
-echo "==> 5. Packaging classes.dex into APK..."
+echo "==> 5. Packaging classes.dex into APK with safe 2024 timestamp..."
 cp "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/withdex.apk"
 (cd "$BUILD_DIR/dex" && python3 -c "
 import zipfile
-with zipfile.ZipFile('../withdex.apk', 'a', zipfile.ZIP_DEFLATED) as zf:
-    zf.write('classes.dex', 'classes.dex')
+with open('classes.dex', 'rb') as f:
+    dex_bytes = f.read()
+zi = zipfile.ZipInfo('classes.dex', date_time=(2024, 1, 1, 0, 0, 0))
+zi.compress_type = zipfile.ZIP_DEFLATED
+with zipfile.ZipFile('../withdex.apk', 'a') as zf:
+    zf.writestr(zi, dex_bytes)
 ")
 
 echo "==> 6. Zipaligning APK..."
 "$BT/zipalign" -f -p 4 "$BUILD_DIR/withdex.apk" "$BUILD_DIR/aligned.apk"
 
-echo "==> 7. Generating release keystore and signing APK (v1+v2+v3)..."
-KEYSTORE="$BUILD_DIR/mympc-remote.jks"
-keytool -genkeypair -noprompt \
-  -keystore "$KEYSTORE" \
-  -storepass mympc2027 \
-  -keypass mympc2027 \
-  -alias mympc-remote \
-  -keyalg RSA -keysize 2048 -validity 10000 \
-  -dname "CN=MYM-PC Remote Support, OU=Phone Service, O=MYM-PC, L=Yangon, C=MM"
+echo "==> 7. Ensuring persistent release keystore (valid 2024-2051, SHA256withRSA)..."
+KEYSTORE="mympc-remote-release.jks"
+if [ ! -f "$KEYSTORE" ]; then
+  keytool -genkeypair -noprompt \
+    -keystore "$KEYSTORE" \
+    -storepass mympc2027 \
+    -keypass mympc2027 \
+    -alias mympc-remote \
+    -keyalg RSA -keysize 2048 \
+    -sigalg SHA256withRSA \
+    -startdate "2024/01/01 00:00:00" \
+    -validity 10000 \
+    -dname "CN=MYM-PC Remote Support, OU=Phone Service, O=MYM-PC, L=Yangon, C=MM"
+fi
 
 mkdir -p ../dist ../releases
-OUT_APK="../dist/MYM-PC-Remote-Support-v2.0.apk"
+OUT_APK="../dist/MYM-PC-Remote-Support-v2.1.apk"
 "$BT/apksigner" sign \
   --ks "$KEYSTORE" \
   --ks-pass pass:mympc2027 \
   --key-pass pass:mympc2027 \
   --ks-key-alias mympc-remote \
+  --min-sdk-version 21 \
+  --v1-signing-enabled true \
+  --v2-signing-enabled true \
+  --v3-signing-enabled true \
   --out "$OUT_APK" \
   "$BUILD_DIR/aligned.apk"
 
-echo "==> 8. Verifying APK signature and manifest..."
-"$BT/apksigner" verify --verbose "$OUT_APK"
-"$BT/aapt2" dump badging "$OUT_APK" | head -n 15
+echo "==> 8. Verifying APK signature (v1+v2+v3), certificate dates, alignment, and manifest..."
+"$BT/apksigner" verify --verbose --min-sdk-version 21 "$OUT_APK"
+keytool -printcert -jarfile "$OUT_APK" | grep -E "Valid from|Signature algorithm"
+"$BT/zipalign" -c -p 4 "$OUT_APK"
+"$BT/aapt2" dump badging "$OUT_APK" | head -n 20
 
-cp "$OUT_APK" "../releases/MYM-PC-Remote-Support-v2.0.apk"
+cp "$OUT_APK" "../releases/MYM-PC-Remote-Support-v2.1.apk"
 ls -lh "$OUT_APK"

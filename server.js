@@ -11,6 +11,7 @@ const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const APK_V21_PATH = path.join(__dirname, 'dist', 'MYM-PC-Remote-Support-v2.1.apk');
 const APK_V2_PATH = path.join(__dirname, 'dist', 'MYM-PC-Remote-Support-v2.0.apk');
 const APK_V1_PATH = path.join(__dirname, 'dist', 'MYM-PC-Remote-Support-v1.0.apk');
 
@@ -22,6 +23,7 @@ const failedAttempts = new Map();
 const MAX_FAILS_PER_MIN = 10;
 
 function getApkPath() {
+  if (fs.existsSync(APK_V21_PATH)) return { path: APK_V21_PATH, name: 'MYM-PC-Remote-Support-v2.1.apk' };
   if (fs.existsSync(APK_V2_PATH)) return { path: APK_V2_PATH, name: 'MYM-PC-Remote-Support-v2.0.apk' };
   if (fs.existsSync(APK_V1_PATH)) return { path: APK_V1_PATH, name: 'MYM-PC-Remote-Support-v1.0.apk' };
   return null;

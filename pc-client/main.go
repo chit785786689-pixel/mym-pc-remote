@@ -45,9 +45,9 @@ func main() {
 	mux.HandleFunc("/download/apk", func(w http.ResponseWriter, r *http.Request) {
 		exeDir, err := os.Executable()
 		if err == nil {
-			localApk := filepath.Join(filepath.Dir(exeDir), "MYM-PC-Remote-Support-v2.0.apk")
+			localApk := filepath.Join(filepath.Dir(exeDir), "MYM-PC-Remote-Support-v2.1.apk")
 			if _, statErr := os.Stat(localApk); statErr == nil {
-				w.Header().Set("Content-Disposition", `attachment; filename="MYM-PC-Remote-Support-v2.0.apk"`)
+				w.Header().Set("Content-Disposition", `attachment; filename="MYM-PC-Remote-Support-v2.1.apk"`)
 				w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 				http.ServeFile(w, r, localApk)
 				return
