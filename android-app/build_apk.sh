@@ -55,7 +55,7 @@ keytool -genkeypair -noprompt \
   -dname "CN=MYM-PC Remote Support, OU=Phone Service, O=MYM-PC, L=Yangon, C=MM"
 
 mkdir -p ../dist ../releases
-OUT_APK="../dist/MYM-PC-Remote-Support-v1.0.apk"
+OUT_APK="../dist/MYM-PC-Remote-Support-v2.0.apk"
 "$BT/apksigner" sign \
   --ks "$KEYSTORE" \
   --ks-pass pass:mympc2027 \
@@ -68,5 +68,5 @@ echo "==> 8. Verifying APK signature and manifest..."
 "$BT/apksigner" verify --verbose "$OUT_APK"
 "$BT/aapt2" dump badging "$OUT_APK" | head -n 15
 
-cp "$OUT_APK" "../releases/MYM-PC-Remote-Support-v1.0.apk"
+cp "$OUT_APK" "../releases/MYM-PC-Remote-Support-v2.0.apk"
 ls -lh "$OUT_APK"

@@ -11,19 +11,21 @@ const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const APK_PATH = path.join(__dirname, 'dist', 'MYM-PC-Remote-Support-v1.0.apk');
+const APK_V2_PATH = path.join(__dirname, 'dist', 'MYM-PC-Remote-Support-v2.0.apk');
+const APK_V1_PATH = path.join(__dirname, 'dist', 'MYM-PC-Remote-Support-v1.0.apk');
 
-// Active Android devices keyed by normalized Device ID (digits/letters only)
-// deviceId -> {
-//   deviceId, pin, requireApproval, ws, info,
-//   controllerWs, pendingControllerWs, approved,
-//   connectedAt, lastSeen
-// }
+// Active host devices (Android phones, Windows PCs, or Browser PCs) keyed by normalized Device ID
 const devices = new Map();
 
 // Simple per-IP failed PIN rate limiter
 const failedAttempts = new Map();
-const MAX_FAILS_PER_MIN = 8;
+const MAX_FAILS_PER_MIN = 10;
+
+function getApkPath() {
+  if (fs.existsSync(APK_V2_PATH)) return { path: APK_V2_PATH, name: 'MYM-PC-Remote-Support-v2.0.apk' };
+  if (fs.existsSync(APK_V1_PATH)) return { path: APK_V1_PATH, name: 'MYM-PC-Remote-Support-v1.0.apk' };
+  return null;
+}
 
 function normalizeId(raw) {
   return String(raw || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 16);
@@ -60,9 +62,7 @@ function sendJson(ws, obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     try {
       ws.send(JSON.stringify(obj));
-    } catch (_) {
-      // Ignore closed socket races
-    }
+    } catch (_) {}
   }
 }
 
@@ -78,7 +78,7 @@ function detachController(device, notifyDevice, reason) {
   if (notifyDevice && device.ws && device.ws.readyState === WebSocket.OPEN) {
     sendJson(device.ws, {
       type: 'session_ended',
-      reason: reason || 'PC disconnected'
+      reason: reason || 'Controller disconnected'
     });
   }
 }
@@ -97,7 +97,6 @@ const server = http.createServer((req, res) => {
   const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = parsedUrl.pathname;
 
-  // CORS for Windows desktop client connecting from localhost
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -109,37 +108,50 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/health') {
     let activeSessions = 0;
+    let androidCount = 0;
+    let pcCount = 0;
     for (const d of devices.values()) {
       if (d.approved && d.controllerWs) activeSessions += 1;
+      if (d.info.deviceType === 'pc' || d.info.deviceType === 'browser') pcCount += 1;
+      else androidCount += 1;
     }
+    const apk = getApkPath();
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({
       status: 'ok',
+      version: '2.0',
       onlineDevices: devices.size,
+      androidDevices: androidCount,
+      pcDevices: pcCount,
       activeSessions,
-      apkAvailable: fs.existsSync(APK_PATH)
+      apkAvailable: Boolean(apk),
+      apkName: apk ? apk.name : null
     }));
     return;
   }
 
-  if (pathname === '/download/apk' || pathname === '/download/MYM-PC-Remote-Support-v1.0.apk') {
-    if (!fs.existsSync(APK_PATH)) {
+  if (
+    pathname === '/download/apk' ||
+    pathname === '/download/MYM-PC-Remote-Support-v2.0.apk' ||
+    pathname === '/download/MYM-PC-Remote-Support-v1.0.apk'
+  ) {
+    const apk = getApkPath();
+    if (!apk) {
       res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'APK is not bundled yet.' }));
       return;
     }
-    const stat = fs.statSync(APK_PATH);
+    const stat = fs.statSync(apk.path);
     res.writeHead(200, {
       'Content-Type': 'application/vnd.android.package-archive',
-      'Content-Disposition': 'attachment; filename="MYM-PC-Remote-Support-v1.0.apk"',
+      'Content-Disposition': `attachment; filename="${apk.name}"`,
       'Content-Length': stat.size,
       'Cache-Control': 'no-cache'
     });
-    fs.createReadStream(APK_PATH).pipe(res);
+    fs.createReadStream(apk.path).pipe(res);
     return;
   }
 
-  // Static files from public/
   const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const fullPath = path.resolve(PUBLIC_DIR, relPath);
   if (!fullPath.startsWith(PUBLIC_DIR) || !fs.existsSync(fullPath) || fs.statSync(fullPath).isDirectory()) {
@@ -158,7 +170,7 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({
   noServer: true,
-  maxPayload: 10 * 1024 * 1024 // 10MB max frame
+  maxPayload: 16 * 1024 * 1024 // 16MB max frame
 });
 
 server.on('upgrade', (req, socket, head) => {
@@ -192,24 +204,81 @@ wss.on('connection', (ws) => {
   }
 });
 
+// Bidirectional JSON message types allowed between approved Host (Phone/PC) and Controller (PC)
+const HOST_TO_CTRL_TYPES = new Set([
+  'device_info',
+  'installed_apps',
+  'clipboard_data',
+  'toast',
+  'latency_pong',
+  'frame_meta',
+  // File / Photo / Video transfer (Host -> Controller & ACKs)
+  'file_offer',
+  'file_accept',
+  'file_chunk_ack',
+  'file_complete',
+  'file_cancel',
+  'file_list_response'
+]);
+
+const CTRL_TO_HOST_TYPES = new Set([
+  // Android touch & navigation
+  'tap',
+  'long_press',
+  'swipe',
+  'global_action',
+  'type_text',
+  'clipboard_set',
+  'clipboard_get',
+  'set_stream_config',
+  'request_frame',
+  'get_device_info',
+  'get_installed_apps',
+  'launch_app',
+  'open_app_settings',
+  'latency_ping',
+  // PC-to-PC mouse & keyboard
+  'mouse_move',
+  'mouse_down',
+  'mouse_up',
+  'mouse_click',
+  'mouse_wheel',
+  'key_event',
+  'key_combo',
+  // Two-way File / Photo / Video transfer & Remote PC File Explorer
+  'file_offer',
+  'file_accept',
+  'file_chunk_ack',
+  'file_complete',
+  'file_cancel',
+  'file_list_request',
+  'file_pull_request',
+  'request_phone_file_picker'
+]);
+
 function handleDeviceSocket(ws) {
   ws.on('message', (data, isBinary) => {
     ws._isAlive = true;
 
-    // Binary frames = JPEG screen frames from Android MediaProjection
+    // Binary frames from Host (Phone or PC):
+    // - 0x02 prefix = File/Photo/Video chunk -> NEVER drop, forward reliably
+    // - 0x01 prefix or raw 0xFF 0xD8 JPEG = Screen frame -> drop when backpressured
     if (isBinary) {
       const deviceId = ws._deviceId;
       if (!deviceId) return;
       const device = devices.get(deviceId);
       if (!device || !device.approved || !device.controllerWs) return;
       const ctrl = device.controllerWs;
-      if (ctrl.readyState === WebSocket.OPEN && ctrl.bufferedAmount < 512 * 1024) {
-        try {
-          ctrl.send(data, { binary: true });
-        } catch (_) {
-          // Drop frame on transient send failure
-        }
+      if (ctrl.readyState !== WebSocket.OPEN) return;
+
+      const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+      const isFileChunk = buf.length > 0 && buf[0] === 0x02;
+      if (!isFileChunk && ctrl.bufferedAmount >= 768 * 1024) {
+        return; // Drop stale screen frame under congestion
       }
+      try {
+        ctrl.send(buf, { binary: true });
+      } catch (_) {}
       return;
     }
 
@@ -234,13 +303,12 @@ function handleDeviceSocket(ws) {
         return;
       }
 
-      // If an older socket existed for the same deviceId, replace cleanly
       const existing = devices.get(deviceId);
       if (existing && existing.ws !== ws) {
         if (existing.controllerWs) {
           sendJson(existing.controllerWs, {
             type: 'peer_disconnected',
-            reason: 'ဖုန်းပြန်လည်ချိတ်ဆက်နေပါသည် (Device reconnected)'
+            reason: 'စက်ပြန်လည်ချိတ်ဆက်နေပါသည် (Host reconnected)'
           });
         }
         detachController(existing, false);
@@ -249,9 +317,14 @@ function handleDeviceSocket(ws) {
         } catch (_) {}
       }
 
+      const rawType = String(msg.deviceType || 'android').toLowerCase();
+      const deviceType = (rawType === 'pc' || rawType === 'browser') ? rawType : 'android';
+
       const info = {
         deviceId,
-        deviceName: String(msg.deviceName || 'Android Device').slice(0, 80),
+        deviceType,
+        deviceName: String(msg.deviceName || (deviceType === 'android' ? 'Android Device' : 'Windows PC')).slice(0, 80),
+        osVersion: String(msg.osVersion || msg.androidVersion || ''),
         androidVersion: String(msg.androidVersion || ''),
         sdkInt: Number(msg.sdkInt || 0),
         screenWidth: Number(msg.screenWidth || 0),
@@ -259,7 +332,10 @@ function handleDeviceSocket(ws) {
         battery: Number(msg.battery ?? -1),
         charging: Boolean(msg.charging),
         accessibilityEnabled: Boolean(msg.accessibilityEnabled),
-        projectionActive: Boolean(msg.projectionActive)
+        projectionActive: Boolean(msg.projectionActive),
+        canControlInput: msg.canControlInput !== undefined ? Boolean(msg.canControlInput) : Boolean(msg.accessibilityEnabled),
+        canBrowseFiles: Boolean(msg.canBrowseFiles),
+        supportsFileTransfer: msg.supportsFileTransfer !== false
       };
 
       ws._deviceId = deviceId;
@@ -301,6 +377,7 @@ function handleDeviceSocket(ws) {
         battery: msg.battery ?? device.info.battery,
         charging: msg.charging ?? device.info.charging,
         accessibilityEnabled: msg.accessibilityEnabled ?? device.info.accessibilityEnabled,
+        canControlInput: msg.canControlInput ?? device.info.canControlInput,
         projectionActive: msg.projectionActive ?? device.info.projectionActive
       });
       if (device.approved && device.controllerWs) {
@@ -328,7 +405,7 @@ function handleDeviceSocket(ws) {
         pending._boundDeviceId = null;
         sendJson(pending, {
           type: 'rejected',
-          message: 'ဖုန်းပိုင်ရှင်မှ ချိတ်ဆက်ခွင့် ငြင်းပယ်လိုက်ပါသည် (Connection declined on phone)'
+          message: 'တစ်ဖက်စက်ပိုင်ရှင်မှ ချိတ်ဆက်ခွင့် ငြင်းပယ်လိုက်ပါသည် (Connection declined)'
         });
       }
       return;
@@ -340,22 +417,13 @@ function handleDeviceSocket(ws) {
       if (ctrl) {
         sendJson(ctrl, {
           type: 'peer_disconnected',
-          reason: 'ဖုန်းဘက်မှ ချိတ်ဆက်မှုကို ရပ်တန့်လိုက်ပါသည် (Stopped by phone owner)'
+          reason: 'တစ်ဖက်စက်မှ ချိတ်ဆက်မှုကို ရပ်တန့်လိုက်ပါသည် (Stopped by host)'
         });
       }
       return;
     }
 
-    // Forward approved device responses to PC controller
-    const forwardTypes = new Set([
-      'device_info',
-      'installed_apps',
-      'clipboard_data',
-      'toast',
-      'latency_pong',
-      'frame_meta'
-    ]);
-    if (forwardTypes.has(type) && device.approved && device.controllerWs) {
+    if (HOST_TO_CTRL_TYPES.has(type) && device.approved && device.controllerWs) {
       sendJson(device.controllerWs, msg);
     }
   });
@@ -370,7 +438,7 @@ function handleDeviceSocket(ws) {
         ctrl._boundDeviceId = null;
         sendJson(ctrl, {
           type: 'peer_disconnected',
-          reason: 'ဖုန်း အင်တာနက်ပြတ်တောက်သွားပါသည် (Phone went offline)'
+          reason: 'တစ်ဖက်စက် အင်တာနက်ပြတ်တောက်သွားပါသည် (Host went offline)'
         });
       }
       devices.delete(deviceId);
@@ -381,7 +449,19 @@ function handleDeviceSocket(ws) {
 function handleControllerSocket(ws) {
   ws.on('message', (data, isBinary) => {
     ws._isAlive = true;
-    if (isBinary) return;
+
+    // Binary frames from Controller -> Host (0x02 = File/Photo/Video chunks)
+    if (isBinary) {
+      if (!ws._boundDeviceId) return;
+      const device = devices.get(ws._boundDeviceId);
+      if (!device || !device.approved || device.controllerWs !== ws) return;
+      if (device.ws && device.ws.readyState === WebSocket.OPEN) {
+        try {
+          device.ws.send(data, { binary: true });
+        } catch (_) {}
+      }
+      return;
+    }
 
     let msg;
     try {
@@ -406,7 +486,6 @@ function handleControllerSocket(ws) {
         return;
       }
 
-      // Clean up any previous binding on this controller socket
       if (ws._boundDeviceId) {
         const prev = devices.get(ws._boundDeviceId);
         if (prev && (prev.controllerWs === ws || prev.pendingControllerWs === ws)) {
@@ -424,7 +503,7 @@ function handleControllerSocket(ws) {
         sendJson(ws, {
           type: 'error',
           code: 'NOT_FOUND',
-          message: 'ဤ Device ID ကို အွန်လိုင်းတွင် မတွေ့ပါ။ ဖုန်း App ဖွင့်ထားပြီး အင်တာနက်ရှိမရှိ စစ်ဆေးပါ။'
+          message: 'ဤ Device ID ကို အွန်လိုင်းတွင် မတွေ့ပါ။ တစ်ဖက်စက် (ဖုန်း/PC) တွင် Start နှိပ်ထားပြီး အင်တာနက်ရှိမရှိ စစ်ဆေးပါ။'
         });
         return;
       }
@@ -434,7 +513,7 @@ function handleControllerSocket(ws) {
         sendJson(ws, {
           type: 'error',
           code: 'INVALID_PIN',
-          message: 'PIN နံပါတ် မှားယွင်းနေပါသည်။ ဖုန်းမျက်နှာပြင်ပေါ်ရှိ PIN ကို ပြန်စစ်ပါ။'
+          message: 'PIN နံပါတ် မှားယွင်းနေပါသည်။ တစ်ဖက်စက်ပေါ်ရှိ PIN ကို ပြန်စစ်ပါ။'
         });
         return;
       }
@@ -443,7 +522,7 @@ function handleControllerSocket(ws) {
         sendJson(ws, {
           type: 'error',
           code: 'BUSY',
-          message: 'ဤဖုန်းသည် အခြား PC တစ်လုံးနှင့် ချိတ်ဆက်ထားပြီး ဖြစ်ပါသည်။'
+          message: 'ဤစက်သည် အခြား PC တစ်လုံးနှင့် ချိတ်ဆက်ထားပြီး ဖြစ်ပါသည်။'
         });
         return;
       }
@@ -455,7 +534,8 @@ function handleControllerSocket(ws) {
         device.approved = false;
         sendJson(ws, {
           type: 'waiting_approval',
-          deviceName: device.info.deviceName
+          deviceName: device.info.deviceName,
+          deviceType: device.info.deviceType
         });
         sendJson(device.ws, {
           type: 'control_request',
@@ -480,7 +560,7 @@ function handleControllerSocket(ws) {
       if (ws._boundDeviceId) {
         const device = devices.get(ws._boundDeviceId);
         if (device && (device.controllerWs === ws || device.pendingControllerWs === ws)) {
-          detachController(device, true, 'PC closed session');
+          detachController(device, true, 'Controller closed session');
         }
         ws._boundDeviceId = null;
       }
@@ -488,29 +568,11 @@ function handleControllerSocket(ws) {
       return;
     }
 
-    // All control commands require an active, approved session
     if (!ws._boundDeviceId) return;
     const device = devices.get(ws._boundDeviceId);
     if (!device || !device.approved || device.controllerWs !== ws) return;
 
-    const allowedCommands = new Set([
-      'tap',
-      'long_press',
-      'swipe',
-      'global_action',
-      'type_text',
-      'clipboard_set',
-      'clipboard_get',
-      'set_stream_config',
-      'request_frame',
-      'get_device_info',
-      'get_installed_apps',
-      'launch_app',
-      'open_app_settings',
-      'latency_ping'
-    ]);
-
-    if (allowedCommands.has(type)) {
+    if (CTRL_TO_HOST_TYPES.has(type)) {
       sendJson(device.ws, msg);
     }
   });
@@ -519,13 +581,12 @@ function handleControllerSocket(ws) {
     if (!ws._boundDeviceId) return;
     const device = devices.get(ws._boundDeviceId);
     if (device && (device.controllerWs === ws || device.pendingControllerWs === ws)) {
-      detachController(device, true, 'PC disconnected');
+      detachController(device, true, 'Controller disconnected');
     }
     ws._boundDeviceId = null;
   });
 }
 
-// Keep-alive heartbeat every 25s
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws._isAlive === false) {
@@ -542,5 +603,5 @@ const heartbeat = setInterval(() => {
 wss.on('close', () => clearInterval(heartbeat));
 
 server.listen(PORT, HOST, () => {
-  console.log(`MYM-PC Remote Support Relay running at http://localhost:${PORT}`);
+  console.log(`MYM-PC Remote Support v2.0 Relay running at http://localhost:${PORT}`);
 });

@@ -13,6 +13,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -27,10 +28,13 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity implements RemoteSupportService.StateListener {
     private static final int REQ_MEDIA_PROJECTION = 2001;
     private static final int REQ_NOTIF_PERM = 2002;
+    private static final int REQ_PICK_FILES = 2003;
 
     private TextView tvStatusBadge;
     private TextView tvDeviceId;
@@ -38,8 +42,10 @@ public class MainActivity extends Activity implements RemoteSupportService.State
     private TextView tvAccStatus;
     private Button btnAccOpen;
     private TextView tvScreenStatus;
+    private TextView tvTransferStatus;
     private Switch swRequireApproval;
     private Button btnToggleService;
+    private Button btnSendFiles;
     private EditText etServerUrl;
 
     private AlertDialog approvalDialog;
@@ -50,14 +56,14 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         buildUi();
         RemoteSupportService.setStateListener(this);
         refreshUi();
-        checkIncomingApprovalIntent(getIntent());
+        handleIncomingIntent(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        checkIncomingApprovalIntent(intent);
+        handleIncomingIntent(intent);
     }
 
     @Override
@@ -66,9 +72,7 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         RemoteSupportService.setStateListener(this);
         refreshUi();
         RemoteSupportService svc = RemoteSupportService.getInstance();
-        if (svc != null) {
-            svc.notifyStatusChanged();
-        }
+        if (svc != null) svc.notifyStatusChanged();
     }
 
     @Override
@@ -79,13 +83,16 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         }
     }
 
-    private void checkIncomingApprovalIntent(Intent intent) {
-        if (intent != null && intent.hasExtra("pending_tech")) {
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) return;
+        if (intent.hasExtra("pending_tech")) {
             String tech = intent.getStringExtra("pending_tech");
             intent.removeExtra("pending_tech");
-            if (tech != null) {
-                showApprovalDialog(tech);
-            }
+            if (tech != null) showApprovalDialog(tech);
+        }
+        if (intent.getBooleanExtra("open_file_picker", false)) {
+            intent.removeExtra("open_file_picker");
+            openFilePicker();
         }
     }
 
@@ -98,9 +105,7 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(fillColor);
         gd.setCornerRadius(dp(radiusDp));
-        if (strokeColor != 0) {
-            gd.setStroke(dp(1), strokeColor);
-        }
+        if (strokeColor != 0) gd.setStroke(dp(1), strokeColor);
         return gd;
     }
 
@@ -114,22 +119,20 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         root.setPadding(dp(16), dp(20), dp(16), dp(28));
         scroll.addView(root);
 
-        // Header
         TextView title = new TextView(this);
-        title.setText("MYM-PC Remote Support");
+        title.setText("MYM-PC Remote Support v2.0");
         title.setTextColor(Color.parseColor("#F8FAFC"));
-        title.setTextSize(22);
+        title.setTextSize(21);
         title.setTypeface(null, Typeface.BOLD);
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("အင်တာနက်မှတဆင့် PC ဖြင့် ဖုန်းအဝေးထိန်း စနစ်");
+        subtitle.setText("အင်တာနက်မှတဆင့် PC အဝေးထိန်း + ဖိုင်/ဓာတ်ပုံ/ဗီဒီယို အပို့အယူ");
         subtitle.setTextColor(Color.parseColor("#94A3B8"));
-        subtitle.setTextSize(13);
+        subtitle.setTextSize(12.5f);
         subtitle.setPadding(0, dp(3), 0, dp(12));
         root.addView(subtitle);
 
-        // Status pill
         tvStatusBadge = new TextView(this);
         tvStatusBadge.setText("● ရပ်ထားပါသည် (Ready to Start)");
         tvStatusBadge.setTextColor(Color.parseColor("#E2E8F0"));
@@ -139,7 +142,7 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         tvStatusBadge.setBackground(roundedBg(Color.parseColor("#1E293B"), Color.parseColor("#334155"), 12));
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        statusLp.bottomMargin = dp(14);
+        statusLp.bottomMargin = dp(13);
         root.addView(tvStatusBadge, statusLp);
 
         // Card 1: Device ID & PIN
@@ -157,11 +160,11 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         tvDeviceId.setTextColor(Color.parseColor("#38BDF8"));
         tvDeviceId.setTextSize(28);
         tvDeviceId.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvDeviceId.setPadding(0, dp(2), 0, dp(10));
+        tvDeviceId.setPadding(0, dp(2), 0, dp(8));
         idCard.addView(tvDeviceId);
 
         TextView pinLabel = new TextView(this);
-        pinLabel.setText("6-Digit PIN (လျှို့ဝှက်ကုဒ်)");
+        pinLabel.setText("6-Digit PIN");
         pinLabel.setTextColor(Color.parseColor("#94A3B8"));
         pinLabel.setTextSize(12);
         idCard.addView(pinLabel);
@@ -171,7 +174,7 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         tvPin.setTextColor(Color.parseColor("#34D399"));
         tvPin.setTextSize(26);
         tvPin.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tvPin.setPadding(0, dp(2), 0, dp(12));
+        tvPin.setPadding(0, dp(2), 0, dp(10));
         idCard.addView(tvPin);
 
         LinearLayout idBtnRow = new LinearLayout(this);
@@ -203,11 +206,10 @@ public class MainActivity extends Activity implements RemoteSupportService.State
                 tvPin.setText(newPin);
                 RemoteSupportService svc = RemoteSupportService.getInstance();
                 if (svc != null) svc.syncPinAndSettings();
-                Toast.makeText(MainActivity.this, "PIN အသစ်ပြောင်းပြီးပါပြီ: " + newPin, Toast.LENGTH_SHORT).show();
+                Toast.makeText(MainActivity.this, "PIN အသစ်: " + newPin, Toast.LENGTH_SHORT).show();
             }
         });
-        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        idBtnRow.addView(btnNewPin, lp2);
+        idBtnRow.addView(btnNewPin, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         // Main Start / Stop Button
         btnToggleService = makeButton("▶ စတင်ချိတ်ဆက်မည် (Start Remote Ready)", "#0284C7", "#FFFFFF");
@@ -227,14 +229,35 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         });
         LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        toggleLp.bottomMargin = dp(14);
+        toggleLp.bottomMargin = dp(12);
         root.addView(btnToggleService, toggleLp);
 
-        // Card 2: Permissions & Consent Settings
+        // Card 2: File / Photo / Video Transfer
+        LinearLayout fileCard = createCard(root);
+        addSectionTitle(fileCard, "📁 ဖိုင် / ဓာတ်ပုံ / ဗီဒီယို အပို့အယူ");
+
+        btnSendFiles = makeButton("📤 ဖိုင် / ဓာတ်ပုံ / ဗီဒီယို PC သို့ပို့မည်", "#059669", "#FFFFFF");
+        btnSendFiles.setPadding(dp(14), dp(12), dp(14), dp(12));
+        btnSendFiles.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openFilePicker();
+            }
+        });
+        fileCard.addView(btnSendFiles, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        tvTransferStatus = new TextView(this);
+        tvTransferStatus.setText("PC မှ ပို့လာသော ဓာတ်ပုံ/ဗီဒီယိုများ Gallery ထဲနှင့် ဖိုင်များ Downloads/MYM-PC-Remote ထဲသို့ အလိုအလျောက် သိမ်းပေးပါမည်။");
+        tvTransferStatus.setTextColor(Color.parseColor("#94A3B8"));
+        tvTransferStatus.setTextSize(12);
+        tvTransferStatus.setPadding(0, dp(8), 0, 0);
+        fileCard.addView(tvTransferStatus);
+
+        // Card 3: Permissions & Consent
         LinearLayout permCard = createCard(root);
         addSectionTitle(permCard, "🛡️ ခွင့်ပြုချက်များ (Permissions)");
 
-        // Accessibility row
         LinearLayout accRow = new LinearLayout(this);
         accRow.setOrientation(LinearLayout.HORIZONTAL);
         accRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -246,12 +269,12 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         TextView accTitle = new TextView(this);
         accTitle.setText("1. Touch ထိန်းချုပ်ခွင့် (Accessibility)");
         accTitle.setTextColor(Color.parseColor("#F1F5F9"));
-        accTitle.setTextSize(14);
+        accTitle.setTextSize(13.5f);
         accTitle.setTypeface(null, Typeface.BOLD);
         accTextCol.addView(accTitle);
 
         tvAccStatus = new TextView(this);
-        tvAccStatus.setText("မဖွင့်ရသေးပါ — Touch နှိပ်နိုင်ရန် ဖွင့်ပါ");
+        tvAccStatus.setText("မဖွင့်ရသေးပါ");
         tvAccStatus.setTextColor(Color.parseColor("#FBBF24"));
         tvAccStatus.setTextSize(12);
         accTextCol.addView(tvAccStatus);
@@ -262,30 +285,28 @@ public class MainActivity extends Activity implements RemoteSupportService.State
             @Override
             public void onClick(View v) {
                 Toast.makeText(MainActivity.this,
-                        "Installed Apps ထဲမှ 'MYM-PC Remote' ကို ဖွင့်ပေးပါ", Toast.LENGTH_LONG).show();
+                        "Installed Apps ထဲမှ 'MYM-PC Remote' ကို ON ပေးပါ", Toast.LENGTH_LONG).show();
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             }
         });
         accRow.addView(btnAccOpen);
 
-        // Screen share status row
         TextView scrTitle = new TextView(this);
         scrTitle.setText("2. မျက်နှာပြင် မျှဝေခွင့် (Screen Share)");
         scrTitle.setTextColor(Color.parseColor("#F1F5F9"));
-        scrTitle.setTextSize(14);
+        scrTitle.setTextSize(13.5f);
         scrTitle.setTypeface(null, Typeface.BOLD);
         permCard.addView(scrTitle);
 
         tvScreenStatus = new TextView(this);
-        tvScreenStatus.setText("အပေါ်က 'စတင်ချိတ်ဆက်မည်' ကိုနှိပ်ပြီး Start now ပေးပါ");
+        tvScreenStatus.setText("Start နှိပ်ပြီး Start now ပေးပါ");
         tvScreenStatus.setTextColor(Color.parseColor("#94A3B8"));
         tvScreenStatus.setTextSize(12);
-        tvScreenStatus.setPadding(0, dp(2), 0, dp(12));
+        tvScreenStatus.setPadding(0, dp(2), 0, dp(10));
         permCard.addView(tvScreenStatus);
 
-        // Consent switch
         swRequireApproval = new Switch(this);
-        swRequireApproval.setText("PC ချိတ်တိုင်း ခွင့်ပြုချက်မေးမည် (Ask before connecting)");
+        swRequireApproval.setText("PC ချိတ်တိုင်း ခွင့်ပြုချက်မေးမည်");
         swRequireApproval.setTextColor(Color.parseColor("#E2E8F0"));
         swRequireApproval.setTextSize(13);
         swRequireApproval.setChecked(Config.isRequireApproval(this));
@@ -299,7 +320,7 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         });
         permCard.addView(swRequireApproval);
 
-        // Card 3: Relay Server Settings
+        // Card 4: Server URL
         LinearLayout srvCard = createCard(root);
         addSectionTitle(srvCard, "🌐 Internet Relay Server");
 
@@ -320,8 +341,7 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         btnSaveSrv.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String url = etServerUrl.getText().toString().trim();
-                Config.setServerUrl(MainActivity.this, url);
+                Config.setServerUrl(MainActivity.this, etServerUrl.getText().toString().trim());
                 etServerUrl.setText(Config.getServerUrl(MainActivity.this));
                 Toast.makeText(MainActivity.this, "Server လိပ်စာ သိမ်းပြီးပါပြီ", Toast.LENGTH_SHORT).show();
             }
@@ -335,11 +355,11 @@ public class MainActivity extends Activity implements RemoteSupportService.State
     private LinearLayout createCard(LinearLayout parent) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(15), dp(14), dp(15), dp(14));
+        card.setPadding(dp(14), dp(13), dp(14), dp(13));
         card.setBackground(roundedBg(Color.parseColor("#111827"), Color.parseColor("#263449"), 14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(14);
+        lp.bottomMargin = dp(13);
         parent.addView(card, lp);
         return card;
     }
@@ -350,7 +370,7 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         tv.setTextColor(Color.parseColor("#F1F5F9"));
         tv.setTextSize(14);
         tv.setTypeface(null, Typeface.BOLD);
-        tv.setPadding(0, 0, 0, dp(10));
+        tv.setPadding(0, 0, 0, dp(9));
         card.addView(tv);
     }
 
@@ -366,6 +386,19 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         return b;
     }
 
+    private void openFilePicker() {
+        RemoteSupportService svc = RemoteSupportService.getInstance();
+        if (svc == null || !svc.isSessionActive()) {
+            Toast.makeText(this, "PC နှင့် ချိတ်ဆက်ထားပြီးမှ ဖိုင်ပို့နိုင်ပါမည်", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(intent, REQ_PICK_FILES);
+    }
+
     private void beginStartFlow() {
         if (Build.VERSION.SDK_INT >= 33) {
             if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -378,19 +411,14 @@ public class MainActivity extends Activity implements RemoteSupportService.State
 
     private void requestScreenCapture() {
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        if (mpm == null) {
-            Toast.makeText(this, "MediaProjection မရနိုင်ပါ", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (mpm == null) return;
         startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION);
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_NOTIF_PERM) {
-            requestScreenCapture();
-        }
+        if (requestCode == REQ_NOTIF_PERM) requestScreenCapture();
     }
 
     @Override
@@ -402,13 +430,25 @@ public class MainActivity extends Activity implements RemoteSupportService.State
                 svcIntent.setAction(RemoteSupportService.ACTION_START);
                 svcIntent.putExtra(RemoteSupportService.EXTRA_RESULT_CODE, resultCode);
                 svcIntent.putExtra(RemoteSupportService.EXTRA_RESULT_DATA, data);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(svcIntent);
-                } else {
-                    startService(svcIntent);
-                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svcIntent);
+                else startService(svcIntent);
             } else {
                 Toast.makeText(this, "Screen Share ခွင့်ပြုချက် လိုအပ်ပါသည်", Toast.LENGTH_SHORT).show();
+            }
+        } else if (requestCode == REQ_PICK_FILES && resultCode == RESULT_OK && data != null) {
+            List<Uri> uris = new ArrayList<>();
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri u = clip.getItemAt(i).getUri();
+                    if (u != null) uris.add(u);
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            RemoteSupportService svc = RemoteSupportService.getInstance();
+            if (svc != null && !uris.isEmpty()) {
+                svc.sendFilesToPc(uris);
             }
         }
     }
@@ -427,12 +467,12 @@ public class MainActivity extends Activity implements RemoteSupportService.State
 
         boolean svcOn = RemoteSupportService.isRunning();
         if (svcOn) {
-            tvScreenStatus.setText("✓ Screen Share အလုပ်လုပ်နေပါသည်");
+            tvScreenStatus.setText("✓ Screen Share & File Transfer အလုပ်လုပ်နေပါသည်");
             tvScreenStatus.setTextColor(Color.parseColor("#34D399"));
             btnToggleService.setText("⏹ ရပ်တန့်မည် (Stop Sharing)");
             btnToggleService.setBackground(roundedBg(Color.parseColor("#DC2626"), Color.parseColor("#EF4444"), 10));
         } else {
-            tvScreenStatus.setText("အပေါ်က 'စတင်ချိတ်ဆက်မည်' ကိုနှိပ်ပြီး Start now ပေးပါ");
+            tvScreenStatus.setText("Start နှိပ်ပြီး Start now ပေးပါ");
             tvScreenStatus.setTextColor(Color.parseColor("#94A3B8"));
             btnToggleService.setText("▶ စတင်ချိတ်ဆက်မည် (Start Remote Ready)");
             btnToggleService.setBackground(roundedBg(Color.parseColor("#0284C7"), Color.parseColor("#38BDF8"), 10));
@@ -452,19 +492,20 @@ public class MainActivity extends Activity implements RemoteSupportService.State
         } else {
             tvStatusBadge.setBackground(roundedBg(Color.parseColor("#1E293B"), Color.parseColor("#334155"), 12));
         }
+        if (pendingTech != null) showApprovalDialog(pendingTech);
+    }
 
-        if (pendingTech != null) {
-            showApprovalDialog(pendingTech);
-        }
+    @Override
+    public void onTransferStatus(String message) {
+        tvTransferStatus.setText(message);
+        tvTransferStatus.setTextColor(Color.parseColor("#38BDF8"));
     }
 
     private void showApprovalDialog(String techName) {
-        if (approvalDialog != null && approvalDialog.isShowing()) {
-            return;
-        }
+        if (approvalDialog != null && approvalDialog.isShowing()) return;
         approvalDialog = new AlertDialog.Builder(this)
                 .setTitle("PC မှ ချိတ်ဆက်ခွင့်တောင်းနေသည်")
-                .setMessage(techName + " မှ သင့်ဖုန်းမျက်နှာပြင်ကို ကြည့်ရှုထိန်းချုပ်ခွင့် တောင်းဆိုနေပါသည်။ ခွင့်ပြုမလား?")
+                .setMessage(techName + " မှ သင့်ဖုန်းကို ကြည့်ရှုထိန်းချုပ်ပြီး ဖိုင်အပို့အယူပြုလုပ်ခွင့် တောင်းဆိုနေပါသည်။ ခွင့်ပြုမလား?")
                 .setCancelable(false)
                 .setPositiveButton("ခွင့်ပြုမည် (Allow)", new DialogInterface.OnClickListener() {
                     @Override

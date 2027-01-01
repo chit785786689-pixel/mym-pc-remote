@@ -19,6 +19,7 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -27,6 +28,7 @@ import android.os.Looper;
 import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
@@ -41,6 +43,7 @@ public class RemoteSupportService extends Service {
 
     public interface StateListener {
         void onStateChanged(String status, boolean online, boolean sessionActive, String activeTech, String pendingTech);
+        void onTransferStatus(String message);
     }
 
     private static volatile RemoteSupportService instance;
@@ -53,6 +56,7 @@ public class RemoteSupportService extends Service {
     private MediaProjection mediaProjection;
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
+    private FileTransferHelper fileTransferHelper;
 
     private WebSocketClient wsClient;
     private volatile boolean running = false;
@@ -73,7 +77,7 @@ public class RemoteSupportService extends Service {
     private int screenDensity = 420;
 
     private volatile long lastFrameSentMs = 0;
-    private volatile byte[] lastJpegBytes = null;
+    private volatile byte[] lastJpegFrame = null;
     private final AtomicBoolean encoding = new AtomicBoolean(false);
     private int reconnectDelayMs = 3000;
 
@@ -111,6 +115,10 @@ public class RemoteSupportService extends Service {
         return instance != null && instance.running;
     }
 
+    public boolean isSessionActive() {
+        return sessionActive;
+    }
+
     public static void setStateListener(StateListener l) {
         listener = l;
         RemoteSupportService svc = instance;
@@ -132,6 +140,31 @@ public class RemoteSupportService extends Service {
         captureThread = new HandlerThread("MYM-ScreenCapture");
         captureThread.start();
         captureHandler = new Handler(captureThread.getLooper());
+
+        fileTransferHelper = new FileTransferHelper(this, new FileTransferHelper.Transport() {
+            @Override
+            public void sendJson(JSONObject obj) {
+                RemoteSupportService.this.sendJson(obj);
+            }
+
+            @Override
+            public boolean sendBinary(byte[] data) {
+                WebSocketClient client = wsClient;
+                return client != null && client.isOpen() && client.sendBinary(data);
+            }
+
+            @Override
+            public void onTransferNotice(final String text) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(RemoteSupportService.this, text, Toast.LENGTH_SHORT).show();
+                        StateListener l = listener;
+                        if (l != null) l.onTransferStatus(text);
+                    }
+                });
+            }
+        });
     }
 
     @Override
@@ -177,6 +210,19 @@ public class RemoteSupportService extends Service {
         }
     }
 
+    public void sendFilesToPc(List<Uri> uris) {
+        if (!sessionActive) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    Toast.makeText(RemoteSupportService.this, "PC နှင့် အရင်ချိတ်ဆက်ထားရန် လိုအပ်ပါသည်", Toast.LENGTH_SHORT).show();
+                }
+            });
+            return;
+        }
+        fileTransferHelper.sendUrisToPc(uris);
+    }
+
     private void initMediaProjection(int resultCode, Intent resultData) {
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         if (mpm == null) return;
@@ -185,7 +231,6 @@ public class RemoteSupportService extends Service {
             stopSessionAndService();
             return;
         }
-        // Required on Android 14 (API 34+) BEFORE createVirtualDisplay()
         mediaProjection.registerCallback(new MediaProjection.Callback() {
             @Override
             public void onStop() {
@@ -210,7 +255,6 @@ public class RemoteSupportService extends Service {
         screenDensity = sz[2];
 
         float scale = Math.max(0.30f, Math.min(0.85f, streamScale));
-        // Keep max dimension reasonable (~900px) so JPEG encoding is ultra-smooth
         int maxDim = Math.max(realScreenW, realScreenH);
         if (maxDim * scale > 960) {
             scale = 960f / maxDim;
@@ -285,13 +329,14 @@ public class RemoteSupportService extends Service {
                 }
 
                 ByteArrayOutputStream baos = new ByteArrayOutputStream(32768);
+                baos.write(0x01); // v2 Screen Frame prefix
                 finalBmp.compress(Bitmap.CompressFormat.JPEG, streamQuality, baos);
                 finalBmp.recycle();
 
-                byte[] jpeg = baos.toByteArray();
-                lastJpegBytes = jpeg;
+                byte[] frame = baos.toByteArray();
+                lastJpegFrame = frame;
                 lastFrameSentMs = System.currentTimeMillis();
-                client.sendBinary(jpeg);
+                client.sendBinary(frame);
             } finally {
                 encoding.set(false);
             }
@@ -336,7 +381,9 @@ public class RemoteSupportService extends Service {
 
             @Override
             public void onBinary(byte[] data) {
-                // Devices only send binary frames
+                if (sessionActive && fileTransferHelper != null) {
+                    fileTransferHelper.handleBinaryChunk(data);
+                }
             }
 
             @Override
@@ -345,6 +392,7 @@ public class RemoteSupportService extends Service {
                 sessionActive = false;
                 activeTechName = null;
                 pendingTechName = null;
+                if (fileTransferHelper != null) fileTransferHelper.cancelAll();
                 if (running) {
                     currentStatus = "အင်တာနက် ပြန်လည်ချိတ်ဆက်နေသည်...";
                     updateNotification("အင်တာနက် ပြန်လည်ချိတ်ဆက်နေသည်...");
@@ -370,11 +418,13 @@ public class RemoteSupportService extends Service {
             int[] batt = DeviceInfoHelper.getBatteryState(this);
             JSONObject reg = new JSONObject();
             reg.put("type", "register");
+            reg.put("deviceType", "android");
             reg.put("deviceId", Config.getDeviceId(this));
             reg.put("pin", Config.getPin(this));
             reg.put("requireApproval", Config.isRequireApproval(this));
             reg.put("deviceName", DeviceInfoHelper.getDeviceDisplayName());
             reg.put("androidVersion", Build.VERSION.RELEASE);
+            reg.put("osVersion", "Android " + Build.VERSION.RELEASE);
             reg.put("sdkInt", Build.VERSION.SDK_INT);
             reg.put("screenWidth", sz[0]);
             reg.put("screenHeight", sz[1]);
@@ -382,6 +432,7 @@ public class RemoteSupportService extends Service {
             reg.put("charging", batt[1] == 1);
             reg.put("accessibilityEnabled", RemoteAccessibilityService.isRunning());
             reg.put("projectionActive", mediaProjection != null);
+            reg.put("supportsFileTransfer", true);
             sendJson(reg);
         } catch (Exception ignored) {}
     }
@@ -425,7 +476,7 @@ public class RemoteSupportService extends Service {
         if (accepted) {
             sessionActive = true;
             activeTechName = tech != null ? tech : "MYM-PC Support";
-            currentStatus = "LIVE — " + activeTechName + " မှ ထိန်းချုပ်နေသည်";
+            currentStatus = "LIVE — " + activeTechName + " ချိတ်ဆက်ထားသည်";
             updateNotification("LIVE: " + activeTechName + " ချိတ်ဆက်ထားသည် (ရပ်ရန် နှိပ်ပါ)");
             sendLastFrameSoon();
         } else {
@@ -440,10 +491,10 @@ public class RemoteSupportService extends Service {
         captureHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                byte[] jpeg = lastJpegBytes;
+                byte[] frame = lastJpegFrame;
                 WebSocketClient client = wsClient;
-                if (sessionActive && jpeg != null && client != null && client.isOpen()) {
-                    client.sendBinary(jpeg);
+                if (sessionActive && frame != null && client != null && client.isOpen()) {
+                    client.sendBinary(frame);
                 }
             }
         }, 120);
@@ -460,8 +511,6 @@ public class RemoteSupportService extends Service {
                 currentStatus = tech + " မှ ချိတ်ဆက်ခွင့် တောင်းဆိုနေသည်...";
                 updateNotification(tech + " မှ ချိတ်ဆက်ခွင့် တောင်းနေသည်!");
                 emitState();
-
-                // Bring MainActivity forward so user clearly sees the Allow/Decline prompt
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -478,7 +527,7 @@ public class RemoteSupportService extends Service {
                 activeTechName = msg.optString("technicianName", "MYM-PC Support");
                 pendingTechName = null;
                 sessionActive = true;
-                currentStatus = "LIVE — " + activeTechName + " မှ ထိန်းချုပ်နေသည်";
+                currentStatus = "LIVE — " + activeTechName + " ချိတ်ဆက်ထားသည်";
                 updateNotification("LIVE: " + activeTechName + " ချိတ်ဆက်ထားသည်");
                 emitState();
                 sendLastFrameSoon();
@@ -489,6 +538,7 @@ public class RemoteSupportService extends Service {
                 sessionActive = false;
                 activeTechName = null;
                 pendingTechName = null;
+                if (fileTransferHelper != null) fileTransferHelper.cancelAll();
                 currentStatus = "အဆင်သင့်ဖြစ်ပါပြီ (PC ဖြတ်တောက်သွားပါသည်)";
                 updateNotification("အဆင်သင့်ဖြစ်ပါပြီ • ID: " + Config.formatDeviceId(Config.getDeviceId(this)));
                 emitState();
@@ -497,52 +547,49 @@ public class RemoteSupportService extends Service {
 
             if (!sessionActive) return;
 
+            if (fileTransferHelper != null && fileTransferHelper.handleJson(msg)) {
+                return;
+            }
+
+            if ("request_phone_file_picker".equals(type)) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Intent i = new Intent(RemoteSupportService.this, MainActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        i.putExtra("open_file_picker", true);
+                        startActivity(i);
+                    }
+                });
+                return;
+            }
+
             RemoteAccessibilityService acc = RemoteAccessibilityService.getInstance();
 
             switch (type) {
                 case "tap":
-                    if (acc != null) {
-                        acc.performTap((float) msg.optDouble("x", 0.5), (float) msg.optDouble("y", 0.5));
-                    } else {
-                        sendToastToPc("ဖုန်းတွင် Accessibility Permission မဖွင့်ရသေးပါ");
-                    }
+                    if (acc != null) acc.performTap((float) msg.optDouble("x", 0.5), (float) msg.optDouble("y", 0.5));
+                    else sendToastToPc("ဖုန်းတွင် Accessibility Permission မဖွင့်ရသေးပါ");
                     break;
                 case "long_press":
-                    if (acc != null) {
-                        acc.performLongPress(
-                                (float) msg.optDouble("x", 0.5),
-                                (float) msg.optDouble("y", 0.5),
-                                msg.optInt("duration", 600));
-                    } else {
-                        sendToastToPc("ဖုန်းတွင် Accessibility Permission မဖွင့်ရသေးပါ");
-                    }
+                    if (acc != null) acc.performLongPress((float) msg.optDouble("x", 0.5), (float) msg.optDouble("y", 0.5), msg.optInt("duration", 600));
+                    else sendToastToPc("ဖုန်းတွင် Accessibility Permission မဖွင့်ရသေးပါ");
                     break;
                 case "swipe":
-                    if (acc != null) {
-                        acc.performSwipe(
-                                (float) msg.optDouble("x1", 0.5),
-                                (float) msg.optDouble("y1", 0.6),
-                                (float) msg.optDouble("x2", 0.5),
-                                (float) msg.optDouble("y2", 0.3),
-                                msg.optInt("duration", 250));
-                    } else {
-                        sendToastToPc("ဖုန်းတွင် Accessibility Permission မဖွင့်ရသေးပါ");
-                    }
+                    if (acc != null) acc.performSwipe(
+                            (float) msg.optDouble("x1", 0.5), (float) msg.optDouble("y1", 0.6),
+                            (float) msg.optDouble("x2", 0.5), (float) msg.optDouble("y2", 0.3),
+                            msg.optInt("duration", 250));
+                    else sendToastToPc("ဖုန်းတွင် Accessibility Permission မဖွင့်ရသေးပါ");
                     break;
                 case "global_action":
-                    if (acc != null) {
-                        acc.performActionByName(msg.optString("action", ""));
-                    } else {
-                        sendToastToPc("ဖုန်းတွင် Accessibility Permission မဖွင့်ရသေးပါ");
-                    }
+                    if (acc != null) acc.performActionByName(msg.optString("action", ""));
+                    else sendToastToPc("ဖုန်းတွင် Accessibility Permission မဖွင့်ရသေးပါ");
                     break;
                 case "type_text": {
                     final String txt = msg.optString("text", "");
-                    if (acc != null) {
-                        acc.typeText(txt);
-                    } else {
-                        setClipboardOnMain(txt);
-                    }
+                    if (acc != null) acc.typeText(txt);
+                    else setClipboardOnMain(txt);
                     break;
                 }
                 case "clipboard_set":
@@ -578,9 +625,7 @@ public class RemoteSupportService extends Service {
                     if (scaleChanged) {
                         captureHandler.post(new Runnable() {
                             @Override
-                            public void run() {
-                                setupVirtualDisplay();
-                            }
+                            public void run() { setupVirtualDisplay(); }
                         });
                     }
                     break;
@@ -594,9 +639,7 @@ public class RemoteSupportService extends Service {
                 case "get_installed_apps":
                     new Thread(new Runnable() {
                         @Override
-                        public void run() {
-                            sendJson(DeviceInfoHelper.buildInstalledAppsJson(RemoteSupportService.this));
-                        }
+                        public void run() { sendJson(DeviceInfoHelper.buildInstalledAppsJson(RemoteSupportService.this)); }
                     }).start();
                     break;
                 case "launch_app": {
@@ -605,11 +648,9 @@ public class RemoteSupportService extends Service {
                     sendToastToPc(ok ? "App ဖွင့်ပြီးပါပြီ" : "App ဖွင့်၍မရပါ");
                     break;
                 }
-                case "open_app_settings": {
-                    String pkg = msg.optString("pkg", "");
-                    DeviceInfoHelper.openAppSettings(this, pkg);
+                case "open_app_settings":
+                    DeviceInfoHelper.openAppSettings(this, msg.optString("pkg", ""));
                     break;
-                }
                 case "latency_ping": {
                     JSONObject pong = new JSONObject();
                     pong.put("type", "latency_pong");
@@ -648,9 +689,7 @@ public class RemoteSupportService extends Service {
         if (client == null || !client.isOpen()) return;
         new Thread(new Runnable() {
             @Override
-            public void run() {
-                client.sendText(obj.toString());
-            }
+            public void run() { client.sendText(obj.toString()); }
         }).start();
     }
 
@@ -658,6 +697,7 @@ public class RemoteSupportService extends Service {
         running = false;
         mainHandler.removeCallbacks(reconnectRunnable);
         mainHandler.removeCallbacks(heartbeatRunnable);
+        if (fileTransferHelper != null) fileTransferHelper.cancelAll();
 
         if (wsClient != null) {
             try {
@@ -699,12 +739,8 @@ public class RemoteSupportService extends Service {
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID,
-                    "MYM-PC Remote Support",
-                    NotificationManager.IMPORTANCE_LOW
-            );
-            ch.setDescription("Active remote support & screen sharing notification");
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "MYM-PC Remote Support", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("Active remote support & file transfer notification");
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(ch);
         }
@@ -727,7 +763,7 @@ public class RemoteSupportService extends Service {
                 : new Notification.Builder(this);
 
         return builder
-                .setContentTitle("MYM-PC Remote Support")
+                .setContentTitle("MYM-PC Remote Support v2.0")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setOngoing(true)
@@ -747,9 +783,7 @@ public class RemoteSupportService extends Service {
 
     private void updateNotification(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) {
-            nm.notify(NOTIF_ID, buildNotification(text));
-        }
+        if (nm != null) nm.notify(NOTIF_ID, buildNotification(text));
     }
 
     @Override
@@ -757,6 +791,7 @@ public class RemoteSupportService extends Service {
         super.onDestroy();
         running = false;
         mainHandler.removeCallbacksAndMessages(null);
+        if (fileTransferHelper != null) fileTransferHelper.cancelAll();
         releaseVirtualDisplay();
         if (mediaProjection != null) {
             try { mediaProjection.stop(); } catch (Throwable ignored) {}
@@ -766,11 +801,7 @@ public class RemoteSupportService extends Service {
             wsClient.close();
             wsClient = null;
         }
-        if (captureThread != null) {
-            captureThread.quitSafely();
-        }
-        if (instance == this) {
-            instance = null;
-        }
+        if (captureThread != null) captureThread.quitSafely();
+        if (instance == this) instance = null;
     }
 }
