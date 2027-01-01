@@ -1,0 +1,1183 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MYM-PC Remote Support — ဖုန်းအဝေးထိန်း ဆော့ဝဲလ်</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #263449;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Pyidaungsu', 'Noto Sans Myanmar', 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(14, 165, 233, 0.35);
+    }
+    .brand h1 { font-size: 17px; font-weight: 700; line-height: 1.25; }
+    .brand p { font-size: 12px; color: var(--muted); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.connected { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.waiting { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+    .dot.error { background: var(--red); }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+      text-decoration: none;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--accent); background: #26354d; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      border-color: transparent;
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+    .btn-danger:hover:not(:disabled) { background: var(--red); color: #fff; }
+    .btn-success {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #6ee7b7;
+    }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 370px 1fr;
+      gap: 16px;
+      padding: 16px;
+      max-width: 1520px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #e2e8f0;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 5px;
+      border-radius: 12px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 8px 6px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--surface-2);
+      color: var(--accent);
+    }
+
+    .tab-panel { display: none; flex-direction: column; gap: 14px; }
+    .tab-panel.active { display: flex; }
+
+    .field { margin-bottom: 11px; }
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 9px;
+      font-size: 14px;
+      outline: none;
+      font-family: inherit;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      border-color: var(--accent);
+    }
+    .id-input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+      letter-spacing: 1.5px;
+      font-size: 16px !important;
+      font-weight: 700;
+    }
+
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > * { flex: 1; }
+
+    .alert {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      margin-top: 10px;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert.info { background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; }
+    .alert.warn { background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); color: #fde68a; }
+    .alert.error { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.4); color: #fecaca; }
+    .alert.success { background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.4); color: #a7f3d0; }
+
+    /* Stage / Phone Screen */
+    .stage-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      min-height: 640px;
+    }
+    .stage-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .metrics {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-wrap: wrap;
+    }
+    .badge {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .badge.ok { border-color: rgba(16, 185, 129, 0.5); color: #6ee7b7; }
+    .badge.warn { border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+
+    .screen-wrapper {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px 8px;
+      position: relative;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #131f35 0%, #090e1a 100%);
+      border-radius: 12px;
+      margin: 12px 0;
+    }
+
+    .phone-frame {
+      position: relative;
+      border-radius: 22px;
+      padding: 8px;
+      background: #020617;
+      border: 2px solid #334155;
+      box-shadow: 0 22px 50px rgba(0, 0, 0, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      max-height: 70vh;
+    }
+
+    #phoneCanvas {
+      display: block;
+      border-radius: 14px;
+      background: #000;
+      cursor: crosshair;
+      touch-action: none;
+      max-height: 67vh;
+      max-width: 100%;
+      width: auto;
+      height: auto;
+      user-select: none;
+    }
+
+    .empty-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      color: var(--muted);
+      gap: 10px;
+      pointer-events: none;
+    }
+    .empty-overlay.hidden { display: none; }
+    .empty-overlay .big-icon {
+      width: 64px;
+      height: 64px;
+      border-radius: 18px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      display: grid;
+      place-items: center;
+      font-size: 28px;
+    }
+    .empty-overlay h2 { font-size: 16px; color: var(--text); }
+    .empty-overlay p { font-size: 13px; max-width: 380px; line-height: 1.6; }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+    }
+
+    /* Info & Apps list */
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .info-item {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 10px;
+    }
+    .info-item .k { font-size: 11px; color: var(--muted); }
+    .info-item .v { font-size: 13px; font-weight: 700; margin-top: 2px; word-break: break-word; }
+
+    .app-list {
+      max-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin-top: 8px;
+    }
+    .app-row {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .app-meta { min-width: 0; flex: 1; }
+    .app-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .app-pkg { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .steps-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-size: 12.5px;
+      color: #cbd5e1;
+      line-height: 1.55;
+    }
+    .steps-list li {
+      display: flex;
+      gap: 9px;
+      align-items: flex-start;
+    }
+    .step-num {
+      min-width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      margin-top: 1px;
+    }
+
+    details.server-cfg {
+      margin-top: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+    details.server-cfg summary {
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toast-box {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all 0.2s ease;
+      pointer-events: none;
+      z-index: 999;
+    }
+    .toast-box.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">MYM</div>
+      <div>
+        <h1>MYM-PC Remote Support</h1>
+        <p>အင်တာနက်မှတဆင့် ဖုန်းမျက်နှာပြင်ကြည့်ရှု &amp; အဝေးထိန်း စနစ်</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="status-pill">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText">မချိတ်ဆက်ရသေးပါ (Idle)</span>
+      </div>
+      <a href="/download/apk" class="btn btn-success btn-sm" id="headerApkBtn">📱 ဖုန်း APK ဒေါင်းလုဒ်</a>
+    </div>
+  </header>
+
+  <main>
+    <aside class="sidebar">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="connect">🔌 ချိတ်ဆက်ရန်</button>
+        <button class="tab-btn" data-tab="device">📋 ဖုန်း &amp; Apps</button>
+        <button class="tab-btn" data-tab="apk">📱 APK သွင်းနည်း</button>
+      </div>
+
+      <!-- TAB 1: Connect & Controls -->
+      <section class="tab-panel active" id="tab-connect">
+        <div class="card">
+          <div class="card-title">
+            <span>ဖုန်းသို့ ချိတ်ဆက်ရန် (Connect to Phone)</span>
+          </div>
+          <div class="field">
+            <label for="deviceIdInput">ဖုန်း Device ID (ဥပမာ 482-915-307)</label>
+            <input id="deviceIdInput" class="id-input" type="text" placeholder="XXX-XXX-XXX" autocomplete="off" />
+          </div>
+          <div class="row">
+            <div class="field">
+              <label for="pinInput">PIN နံပါတ် (၆ လုံး)</label>
+              <input id="pinInput" class="id-input" type="text" placeholder="123456" maxlength="8" autocomplete="off" />
+            </div>
+            <div class="field">
+              <label for="techNameInput">PC / ဆိုင်အမည်</label>
+              <input id="techNameInput" type="text" value="MYM-PC Support" maxlength="40" />
+            </div>
+          </div>
+
+          <div class="row" style="margin-top: 4px;">
+            <button id="connectBtn" class="btn btn-primary">🔗 ချိတ်ဆက်မည် (Connect)</button>
+            <button id="disconnectBtn" class="btn btn-danger" disabled>⏹ ဖြတ်မည်</button>
+          </div>
+
+          <div id="connectAlert" class="alert"></div>
+
+          <details class="server-cfg">
+            <summary>⚙️ Relay Server လိပ်စာ ပြင်ရန် (Advanced)</summary>
+            <div class="field" style="margin-top: 8px; margin-bottom: 6px;">
+              <label for="serverUrlInput">Relay Server URL (မထည့်ပါက လက်ရှိ Server ကိုသုံးမည်)</label>
+              <input id="serverUrlInput" type="url" placeholder="https://your-relay-server..." />
+            </div>
+            <button id="saveServerBtn" class="btn btn-sm" style="width:100%;">Server လိပ်စာ သိမ်းမည်</button>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>⌨️ စာရိုက်ပို့ရန် &amp; Clipboard</span>
+          </div>
+          <div class="field" style="margin-bottom: 8px;">
+            <label for="remoteTextInput">ဖုန်း၏ Text Box ထဲသို့ စာပို့ရန် (မြန်မာ/အင်္ဂလိပ်)</label>
+            <textarea id="remoteTextInput" rows="2" placeholder="ဖုန်းပေါ်က စာရိုက်ကွက်ကို နှိပ်ပြီး ဒီမှာရိုက်ပို့ပါ..."></textarea>
+          </div>
+          <div class="row">
+            <button id="sendTextBtn" class="btn btn-primary btn-sm" disabled>📤 ဖုန်းထဲစာရိုက်ထည့်</button>
+            <button id="setClipBtn" class="btn btn-sm" disabled>📋 Clipboard ပို့</button>
+            <button id="getClipBtn" class="btn btn-sm" disabled>📥 Clipboard ယူ</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>🎚️ ရုပ်ထွက် အရည်အသွေး (Stream Quality)</span>
+          </div>
+          <div class="row">
+            <button class="btn btn-sm quality-btn" data-preset="saver">ဒေတာချွေတာ</button>
+            <button class="btn btn-sm btn-primary quality-btn" data-preset="balanced">ပုံမှန် (Balanced)</button>
+            <button class="btn btn-sm quality-btn" data-preset="hd">ကြည်လင် (HD)</button>
+          </div>
+          <p style="font-size:11.5px; color:var(--muted); margin-top:8px; line-height:1.5;">
+            Mouse Click = နှိပ် (Tap) | ဖိနှိပ် = Long Press | ဆွဲ = Swipe | Mouse Wheel = Scroll
+          </p>
+        </div>
+      </section>
+
+      <!-- TAB 2: Device Info & Installed Apps -->
+      <section class="tab-panel" id="tab-device">
+        <div class="card">
+          <div class="card-title">
+            <span>📱 ဖုန်းအချက်အလက် (Device Info)</span>
+            <button id="refreshInfoBtn" class="btn btn-sm" disabled>🔄 စစ်မည်</button>
+          </div>
+          <div class="info-grid" id="deviceInfoGrid">
+            <div class="info-item"><div class="k">Model</div><div class="v" id="infoModel">-</div></div>
+            <div class="info-item"><div class="k">Android</div><div class="v" id="infoAndroid">-</div></div>
+            <div class="info-item"><div class="k">Battery</div><div class="v" id="infoBattery">-</div></div>
+            <div class="info-item"><div class="k">Storage Free</div><div class="v" id="infoStorage">-</div></div>
+            <div class="info-item"><div class="k">Network</div><div class="v" id="infoNetwork">-</div></div>
+            <div class="info-item"><div class="k">Screen</div><div class="v" id="infoScreen">-</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>📦 ဖုန်းထဲရှိ Apps များ</span>
+            <button id="refreshAppsBtn" class="btn btn-sm" disabled>🔄 ဖတ်မည်</button>
+          </div>
+          <div class="field" style="margin-bottom: 6px;">
+            <input id="appSearchInput" type="text" placeholder="App အမည် သို့မဟုတ် package ရှာရန်..." />
+          </div>
+          <div class="app-list" id="appListContainer">
+            <p style="font-size:12px; color:var(--muted); text-align:center; padding:18px 0;">
+              ဖုန်းချိတ်ဆက်ပြီးပါက "ဖတ်မည်" ကိုနှိပ်ပါ
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: APK Install Guide -->
+      <section class="tab-panel" id="tab-apk">
+        <div class="card">
+          <div class="card-title">
+            <span>📱 ဖုန်းတွင် APK ထည့်သွင်းနည်း</span>
+          </div>
+          <a href="/download/apk" id="guideApkBtn" class="btn btn-primary" style="width:100%; margin-bottom:14px;">
+            ⬇️ MYM-PC-Remote-Support-v1.0.apk ဒေါင်းလုဒ်ဆွဲရန်
+          </a>
+          <ul class="steps-list">
+            <li><span class="step-num">1</span><span>အပေါ်ပါ APK ကို Android ဖုန်းထဲသို့ ထည့်သွင်း (Install) ပါ။</span></li>
+            <li><span class="step-num">2</span><span><b>MYM-PC Remote Support</b> App ကို ဖွင့်ပါ။</span></li>
+            <li><span class="step-num">3</span><span>Touch ထိန်းချုပ်နိုင်ရန် <b>Accessibility Permission</b> ကို တစ်ကြိမ်ဖွင့်ပေးပါ။</span></li>
+            <li><span class="step-num">4</span><span><b>"စတင်ချိတ်ဆက်မည် (Start)"</b> ကိုနှိပ်ပြီး Screen Share ခွင့်ပြုချက် (Start now) ပေးပါ။</span></li>
+            <li><span class="step-num">5</span><span>ဖုန်းပေါ်တွင် ပေါ်လာသော <b>Device ID</b> နှင့် <b>6-Digit PIN</b> ကို ဤ PC တွင်ရိုက်ထည့်၍ ချိတ်ဆက်ပါ။ ဖုန်းဘက်မှ <b>"ခွင့်ပြုမည်"</b> နှိပ်သည်နှင့် စတင်ထိန်းချုပ်နိုင်ပါပြီ။</span></li>
+          </ul>
+          <p style="font-size:11.5px; color:var(--muted); margin-top:12px; line-height:1.5; border-top:1px solid var(--border); padding-top:10px;">
+            🔒 လုံခြုံရေး: ချိတ်ဆက်ထားစဉ် ဖုန်းပေါ်တွင် အသိပေး Notification အမြဲပြသနေမည်ဖြစ်ပြီး ဖုန်းပိုင်ရှင်မှ အချိန်မရွေး <b>"ရပ်မည် (Stop)"</b> နှိပ်၍ ဖြတ်တောက်နိုင်ပါသည်။
+          </p>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Live Phone Viewport -->
+    <section class="stage-card">
+      <div class="stage-toolbar">
+        <div class="metrics">
+          <span class="badge" id="deviceNameBadge">ဖုန်းမချိတ်ရသေးပါ</span>
+          <span class="badge" id="touchPermBadge">Touch: -</span>
+          <span class="badge" id="fpsBadge">0 FPS</span>
+          <span class="badge" id="latencyBadge">-- ms</span>
+        </div>
+        <div class="row" style="flex:0 0 auto;">
+          <button id="screenshotBtn" class="btn btn-sm" disabled>📸 Screenshot</button>
+          <button id="fullscreenBtn" class="btn btn-sm">⛶ Fullscreen</button>
+        </div>
+      </div>
+
+      <div class="screen-wrapper" id="screenWrapper">
+        <div class="phone-frame">
+          <canvas id="phoneCanvas" width="360" height="720"></canvas>
+        </div>
+        <div class="empty-overlay" id="emptyOverlay">
+          <div class="big-icon">📱</div>
+          <h2>ဖုန်းမျက်နှာပြင် စောင့်ဆိုင်းနေပါသည်</h2>
+          <p>
+            ဘယ်ဘက်တွင် ဖုန်း၏ <b>Device ID</b> နှင့် <b>PIN</b> ကိုထည့်ပြီး <b>ချိတ်ဆက်မည်</b> ကိုနှိပ်ပါ။
+            အင်တာနက်ရှိရုံဖြင့် မည်သည့်နေရာမှမဆို ချိတ်ဆက်ထိန်းချုပ်နိုင်ပါသည်။
+          </p>
+        </div>
+      </div>
+
+      <div class="nav-bar">
+        <button class="btn btn-sm nav-action" data-action="back" disabled>◀ Back</button>
+        <button class="btn btn-sm nav-action" data-action="home" disabled>⬤ Home</button>
+        <button class="btn btn-sm nav-action" data-action="recents" disabled>▢ Recents</button>
+        <button class="btn btn-sm nav-action" data-action="notifications" disabled>🔔 Notifications</button>
+        <button class="btn btn-sm nav-action" data-action="quick_settings" disabled>⚙️ Quick Settings</button>
+        <button class="btn btn-sm nav-action" data-action="power_dialog" disabled>⏻ Power Menu</button>
+        <button class="btn btn-sm nav-action" data-action="lock_screen" disabled>🔒 Lock</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="toastBox" class="toast-box"></div>
+
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+
+      const canvas = $('phoneCanvas');
+      const ctx = canvas.getContext('2d');
+      const emptyOverlay = $('emptyOverlay');
+      const statusDot = $('statusDot');
+      const statusText = $('statusText');
+      const connectAlert = $('connectAlert');
+
+      const deviceIdInput = $('deviceIdInput');
+      const pinInput = $('pinInput');
+      const techNameInput = $('techNameInput');
+      const serverUrlInput = $('serverUrlInput');
+      const connectBtn = $('connectBtn');
+      const disconnectBtn = $('disconnectBtn');
+      const sendTextBtn = $('sendTextBtn');
+      const setClipBtn = $('setClipBtn');
+      const getClipBtn = $('getClipBtn');
+      const remoteTextInput = $('remoteTextInput');
+      const refreshInfoBtn = $('refreshInfoBtn');
+      const refreshAppsBtn = $('refreshAppsBtn');
+      const screenshotBtn = $('screenshotBtn');
+      const fullscreenBtn = $('fullscreenBtn');
+      const appSearchInput = $('appSearchInput');
+      const appListContainer = $('appListContainer');
+
+      let ws = null;
+      let isConnected = false;
+      let isSessionActive = false;
+      let currentPreset = 'balanced';
+      let frameCount = 0;
+      let lastFpsTick = performance.now();
+      let latencyTimer = null;
+      let allApps = [];
+
+      // Pointer / touch gesture tracking
+      let pointerActive = false;
+      let startX = 0, startY = 0;
+      let curX = 0, curY = 0;
+      let downTime = 0;
+      let ripples = [];
+      let lastBitmap = null;
+
+      // Load saved settings
+      const savedServer = localStorage.getItem('mym_relay_url') || '';
+      const defaultRelay = window.__MYM_DEFAULT_RELAY__ || '';
+      serverUrlInput.value = savedServer || defaultRelay;
+      const savedTech = localStorage.getItem('mym_tech_name');
+      if (savedTech) techNameInput.value = savedTech;
+      const savedId = localStorage.getItem('mym_last_device_id');
+      if (savedId) deviceIdInput.value = savedId;
+
+      function getRelayHttpBase() {
+        const custom = (serverUrlInput.value || '').trim().replace(/\/+$/, '');
+        if (custom) return custom;
+        return window.location.origin;
+      }
+
+      function updateApkLinks() {
+        const base = getRelayHttpBase();
+        $('headerApkBtn').href = base + '/download/apk';
+        $('guideApkBtn').href = base + '/download/apk';
+      }
+      updateApkLinks();
+
+      $('saveServerBtn').addEventListener('click', () => {
+        const val = serverUrlInput.value.trim().replace(/\/+$/, '');
+        localStorage.setItem('mym_relay_url', val);
+        updateApkLinks();
+        showToast('Relay Server လိပ်စာ သိမ်းဆည်းပြီးပါပြီ');
+      });
+
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+          document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+          btn.classList.add('active');
+          $('tab-' + btn.dataset.tab).classList.add('active');
+        });
+      });
+
+      // Format Device ID as XXX-XXX-XXX
+      deviceIdInput.addEventListener('input', () => {
+        const clean = deviceIdInput.value.replace(/[^0-9A-Za-z]/g, '').toUpperCase().slice(0, 9);
+        const parts = clean.match(/.{1,3}/g) || [];
+        deviceIdInput.value = parts.join('-');
+      });
+
+      function showToast(msg) {
+        const box = $('toastBox');
+        box.textContent = msg;
+        box.classList.add('show');
+        clearTimeout(box._t);
+        box._t = setTimeout(() => box.classList.remove('show'), 2800);
+      }
+
+      function setAlert(type, msg) {
+        connectAlert.className = 'alert' + (msg ? ` show ${type}` : '');
+        connectAlert.textContent = msg || '';
+      }
+
+      function setStatus(state, text) {
+        statusDot.className = 'dot ' + (state || '');
+        statusText.textContent = text;
+      }
+
+      function setControlsEnabled(enabled) {
+        disconnectBtn.disabled = !ws;
+        connectBtn.disabled = enabled;
+        sendTextBtn.disabled = !enabled;
+        setClipBtn.disabled = !enabled;
+        getClipBtn.disabled = !enabled;
+        refreshInfoBtn.disabled = !enabled;
+        refreshAppsBtn.disabled = !enabled;
+        screenshotBtn.disabled = !enabled;
+        document.querySelectorAll('.nav-action').forEach((b) => { b.disabled = !enabled; });
+      }
+
+      function sendCmd(obj) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify(obj));
+        }
+      }
+
+      function applyQualityPreset(preset) {
+        currentPreset = preset;
+        document.querySelectorAll('.quality-btn').forEach((b) => {
+          b.classList.toggle('btn-primary', b.dataset.preset === preset);
+        });
+        const map = {
+          saver: { quality: 38, fps: 6, scale: 0.42 },
+          balanced: { quality: 55, fps: 10, scale: 0.55 },
+          hd: { quality: 75, fps: 12, scale: 0.72 }
+        };
+        if (isSessionActive) {
+          sendCmd({ type: 'set_stream_config', ...map[preset] });
+        }
+      }
+
+      document.querySelectorAll('.quality-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyQualityPreset(btn.dataset.preset));
+      });
+
+      function updateDeviceBadges(info) {
+        if (!info) return;
+        $('deviceNameBadge').textContent = '📱 ' + (info.deviceName || info.deviceId || 'Android');
+        const touchBadge = $('touchPermBadge');
+        if (info.accessibilityEnabled) {
+          touchBadge.textContent = 'Touch: ဖွင့်ထားသည် ✓';
+          touchBadge.className = 'badge ok';
+        } else {
+          touchBadge.textContent = 'Touch: Accessibility မဖွင့်ရသေး';
+          touchBadge.className = 'badge warn';
+        }
+        if (info.screenWidth && info.screenHeight) {
+          $('infoScreen').textContent = `${info.screenWidth} × ${info.screenHeight}`;
+        }
+        if (info.battery >= 0) {
+          $('infoBattery').textContent = `${info.battery}% ${info.charging ? '⚡' : ''}`;
+        }
+        if (info.androidVersion) {
+          $('infoAndroid').textContent = `Android ${info.androidVersion}`;
+        }
+        if (info.deviceName) {
+          $('infoModel').textContent = info.deviceName;
+        }
+      }
+
+      function cleanupSession(reasonText, isError) {
+        isSessionActive = false;
+        isConnected = false;
+        clearInterval(latencyTimer);
+        latencyTimer = null;
+        if (ws) {
+          try { ws.close(); } catch (_) {}
+          ws = null;
+        }
+        setControlsEnabled(false);
+        disconnectBtn.disabled = true;
+        connectBtn.disabled = false;
+        emptyOverlay.classList.remove('hidden');
+        $('fpsBadge').textContent = '0 FPS';
+        $('latencyBadge').textContent = '-- ms';
+        setStatus(isError ? 'error' : '', reasonText || 'မချိတ်ဆက်ရသေးပါ (Idle)');
+      }
+
+      function connectToPhone() {
+        const deviceId = deviceIdInput.value.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        const pin = pinInput.value.trim();
+        const techName = techNameInput.value.trim() || 'MYM-PC Support';
+
+        if (deviceId.length < 6) {
+          setAlert('error', 'ဖုန်း Device ID ကို မှန်ကန်စွာ ထည့်ပါ။');
+          return;
+        }
+        if (pin.length < 4) {
+          setAlert('error', 'ဖုန်းပေါ်ရှိ PIN နံပါတ်ကို ထည့်ပါ။');
+          return;
+        }
+
+        localStorage.setItem('mym_tech_name', techName);
+        localStorage.setItem('mym_last_device_id', deviceIdInput.value);
+
+        cleanupSession('ချိတ်ဆက်နေပါသည်...', false);
+        setStatus('waiting', 'Relay Server သို့ ချိတ်ဆက်နေသည်...');
+        setAlert('info', 'ဖုန်းနှင့် ချိတ်ဆက်နေပါသည်...');
+        connectBtn.disabled = true;
+        disconnectBtn.disabled = false;
+
+        const base = getRelayHttpBase();
+        const wsUrl = base.replace(/^http/, 'ws') + '/ws?role=controller';
+
+        try {
+          ws = new WebSocket(wsUrl);
+        } catch (err) {
+          cleanupSession('Server လိပ်စာ မမှန်ပါ', true);
+          setAlert('error', 'Relay Server URL မမှန်ကန်ပါ: ' + err.message);
+          return;
+        }
+
+        ws.binaryType = 'blob';
+
+        ws.onopen = () => {
+          isConnected = true;
+          sendCmd({
+            type: 'connect',
+            deviceId,
+            pin,
+            technicianName: techName
+          });
+        };
+
+        ws.onmessage = async (event) => {
+          if (event.data instanceof Blob) {
+            try {
+              const bmp = await createImageBitmap(event.data);
+              if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+                canvas.width = bmp.width;
+                canvas.height = bmp.height;
+              }
+              if (lastBitmap) lastBitmap.close();
+              lastBitmap = bmp;
+              emptyOverlay.classList.add('hidden');
+              renderFrame();
+              frameCount += 1;
+              const now = performance.now();
+              if (now - lastFpsTick >= 1000) {
+                const fps = Math.round((frameCount * 1000) / (now - lastFpsTick));
+                $('fpsBadge').textContent = fps + ' FPS';
+                frameCount = 0;
+                lastFpsTick = now;
+              }
+            } catch (_) {}
+            return;
+          }
+
+          let msg;
+          try {
+            msg = JSON.parse(event.data);
+          } catch (_) {
+            return;
+          }
+
+          if (msg.type === 'waiting_approval') {
+            setStatus('waiting', 'ဖုန်းပိုင်ရှင် ခွင့်ပြုချက် စောင့်နေသည်...');
+            setAlert('warn', `📱 ${msg.deviceName || 'ဖုန်း'} မျက်နှာပြင်ပေါ်တွင် "ခွင့်ပြုမည် (Allow)" နှိပ်ပေးရန် စောင့်ဆိုင်းနေပါသည်...`);
+          } else if (msg.type === 'connected') {
+            isSessionActive = true;
+            setStatus('connected', 'ချိတ်ဆက်ပြီးပါပြီ (Connected)');
+            setAlert('success', '✅ ဖုန်းနှင့် အောင်မြင်စွာ ချိတ်ဆက်ပြီးပါပြီ။ Screen ကို Mouse ဖြင့် တိုက်ရိုက်ထိန်းချုပ်နိုင်ပါသည်။');
+            setControlsEnabled(true);
+            updateDeviceBadges(msg.deviceInfo);
+            applyQualityPreset(currentPreset);
+            sendCmd({ type: 'get_device_info' });
+            sendCmd({ type: 'request_frame' });
+
+            clearInterval(latencyTimer);
+            latencyTimer = setInterval(() => {
+              if (isSessionActive) {
+                sendCmd({ type: 'latency_ping', ts: Date.now() });
+              }
+            }, 4000);
+          } else if (msg.type === 'status_update') {
+            updateDeviceBadges(msg.info);
+          } else if (msg.type === 'latency_pong' && msg.ts) {
+            const ms = Math.max(1, Date.now() - Number(msg.ts));
+            $('latencyBadge').textContent = ms + ' ms';
+          } else if (msg.type === 'device_info') {
+            $('infoModel').textContent = msg.model || '-';
+            $('infoAndroid').textContent = `Android ${msg.androidVersion || '-'} (API ${msg.sdkInt || '-'})`;
+            $('infoBattery').textContent = `${msg.battery ?? '-'}% ${msg.charging ? '⚡ Charging' : ''}`;
+            $('infoStorage').textContent = msg.storageFree && msg.storageTotal ? `${msg.storageFree} / ${msg.storageTotal}` : '-';
+            $('infoNetwork').textContent = msg.network || '-';
+            $('infoScreen').textContent = msg.screenWidth ? `${msg.screenWidth} × ${msg.screenHeight}` : '-';
+          } else if (msg.type === 'installed_apps') {
+            allApps = Array.isArray(msg.apps) ? msg.apps : [];
+            renderApps();
+            showToast(`App စုစုပေါင်း ${allApps.length} ခု ဖတ်ရှုပြီးပါပြီ`);
+          } else if (msg.type === 'clipboard_data') {
+            remoteTextInput.value = msg.text || '';
+            showToast('ဖုန်း Clipboard မှ စာကို ယူပြီးပါပြီ');
+          } else if (msg.type === 'toast') {
+            showToast(msg.message || 'Done');
+          } else if (msg.type === 'rejected') {
+            setAlert('error', msg.message || 'ချိတ်ဆက်ခွင့် ငြင်းပယ်ခံရပါသည်။');
+            cleanupSession('ငြင်းပယ်ခံရပါသည်', true);
+          } else if (msg.type === 'error') {
+            setAlert('error', msg.message || 'ချိတ်ဆက်မှု မအောင်မြင်ပါ။');
+            cleanupSession('ချိတ်ဆက်မှု မအောင်မြင်ပါ', true);
+          } else if (msg.type === 'peer_disconnected') {
+            setAlert('warn', msg.reason || 'ဖုန်းနှင့် အဆက်အသွယ် ပြတ်တောက်သွားပါသည်။');
+            cleanupSession('ချိတ်ဆက်မှု ပြတ်တောက်သွားပါသည်', false);
+          }
+        };
+
+        ws.onclose = () => {
+          if (isSessionActive || isConnected) {
+            cleanupSession('ချိတ်ဆက်မှု ရပ်တန့်သွားပါသည်', false);
+          }
+        };
+
+        ws.onerror = () => {
+          setAlert('error', 'Relay Server နှင့် ချိတ်ဆက်၍မရပါ။ အင်တာနက်လိုင်း စစ်ဆေးပါ။');
+        };
+      }
+
+      function renderFrame() {
+        if (!lastBitmap) return;
+        ctx.drawImage(lastBitmap, 0, 0, canvas.width, canvas.height);
+
+        const now = performance.now();
+        ripples = ripples.filter((r) => now - r.t < 350);
+        for (const r of ripples) {
+          const prog = (now - r.t) / 350;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(r.x * canvas.width, r.y * canvas.height, 8 + prog * 22, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(56, 189, 248, ${1 - prog})`;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (pointerActive) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(startX * canvas.width, startY * canvas.height);
+          ctx.lineTo(curX * canvas.width, curY * canvas.height);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function getNormalizedPos(evt) {
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.min(1, Math.max(0, (evt.clientX - rect.left) / rect.width));
+        const y = Math.min(1, Math.max(0, (evt.clientY - rect.top) / rect.height));
+        return { x, y, rect };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (!isSessionActive) return;
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        const pos = getNormalizedPos(e);
+        pointerActive = true;
+        startX = curX = pos.x;
+        startY = curY = pos.y;
+        downTime = performance.now();
+        ripples.push({ x: pos.x, y: pos.y, t: downTime });
+        renderFrame();
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!pointerActive || !isSessionActive) return;
+        const pos = getNormalizedPos(e);
+        curX = pos.x;
+        curY = pos.y;
+        renderFrame();
+      });
+
+      canvas.addEventListener('pointerup', (e) => {
+        if (!pointerActive || !isSessionActive) return;
+        pointerActive = false;
+        const pos = getNormalizedPos(e);
+        const dxPx = (pos.x - startX) * pos.rect.width;
+        const dyPx = (pos.y - startY) * pos.rect.height;
+        const dist = Math.hypot(dxPx, dyPx);
+        const heldMs = Math.round(performance.now() - downTime);
+
+        if (dist < 12) {
+          if (heldMs >= 420) {
+            sendCmd({ type: 'long_press', x: pos.x, y: pos.y, duration: Math.min(1200, heldMs) });
+          } else {
+            sendCmd({ type: 'tap', x: pos.x, y: pos.y });
+          }
+        } else {
+          sendCmd({
+            type: 'swipe',
+            x1: startX,
+            y1: startY,
+            x2: pos.x,
+            y2: pos.y,
+            duration: Math.max(120, Math.min(800, heldMs))
+          });
+        }
+        renderFrame();
+      });
+
+      canvas.addEventListener('pointercancel', () => {
+        pointerActive = false;
+        renderFrame();
+      });
+
+      // Mouse wheel -> vertical swipe scroll
+      let lastWheel = 0;
+      canvas.addEventListener('wheel', (e) => {
+        if (!isSessionActive) return;
+        e.preventDefault();
+        const now = performance.now();
+        if (now - lastWheel < 260) return;
+        lastWheel = now;
+        const dir = e.deltaY > 0 ? 1 : -1;
+        sendCmd({
+          type: 'swipe',
+          x1: 0.5,
+          y1: dir > 0 ? 0.68 : 0.32,
+          x2: 0.5,
+          y2: dir > 0 ? 0.30 : 0.70,
+          duration: 240
+        });
+      }, { passive: false });
+
+      // Navigation buttons
+      document.querySelectorAll('.nav-action').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (!isSessionActive) return;
+          sendCmd({ type: 'global_action', action: btn.dataset.action });
+        });
+      });
+
+      // Text & Clipboard
+      sendTextBtn.addEventListener('click', () => {
+        const text = remoteTextInput.value;
+        if (!text) return;
+        sendCmd({ type: 'type_text', text });
+        showToast('ဖုန်းထဲသို့ စာပို့ပြီးပါပြီ');
+      });
+
+      setClipBtn.addEventListener('click', () => {
+        sendCmd({ type: 'clipboard_set', text: remoteTextInput.value });
+        showToast('ဖုန်း Clipboard ထဲသို့ ကူးထည့်ပြီးပါပြီ');
+      });
+
+      getClipBtn.addEventListener('click', () => {
+        sendCmd({ type: 'clipboard_get' });
+      });
+
+      // Device Info & Apps
+      refreshInfoBtn.addEventListener('click', () => sendCmd({ type: 'get_device_info' }));
+      refreshAppsBtn.addEventListener('click', () => {
+        appListContainer.innerHTML = '<p style="font-size:12px;color:var(--muted);text-align:center;padding:16px;">ဖတ်နေပါသည်...</p>';
+        sendCmd({ type: 'get_installed_apps' });
+      });
+
+      appSearchInput.addEventListener('input', renderApps);
+
+      function renderApps() {
+        const q = (appSearchInput.value || '').trim().toLowerCase();
+        const filtered = allApps.filter((a) =>
+          (a.name || '').toLowerCase().includes(q) || (a.pkg || '').toLowerCase().includes(q)
+        );
+        if (!filtered.length) {
+          appListContainer.innerHTML = '<p style="font-size:12px;color:var(--muted);text-align:center;padding:16px;">App မတွေ့ပါ</p>';
+          return;
+        }
+        appListContainer.innerHTML = '';
+        for (const app of filtered) {
+          const row = document.createElement('div');
+          row.className = 'app-row';
+
+          const meta = document.createElement('div');
+          meta.className = 'app-meta';
+          const nameEl = document.createElement('div');
+          nameEl.className = 'app-name';
+          nameEl.textContent = app.name || app.pkg;
+          const pkgEl = document.createElement('div');
+          pkgEl.className = 'app-pkg';
+          pkgEl.textContent = `${app.pkg}${app.version ? ' • v' + app.version : ''}`;
+          meta.appendChild(nameEl);
+          meta.appendChild(pkgEl);
+
+          const openBtn = document.createElement('button');
+          openBtn.className = 'btn btn-sm';
+          openBtn.textContent = 'ဖွင့်';
+          openBtn.addEventListener('click', () => sendCmd({ type: 'launch_app', pkg: app.pkg }));
+
+          const infoBtn = document.createElement('button');
+          infoBtn.className = 'btn btn-sm';
+          infoBtn.textContent = 'Info';
+          infoBtn.addEventListener('click', () => sendCmd({ type: 'open_app_settings', pkg: app.pkg }));
+
+          row.appendChild(meta);
+          row.appendChild(openBtn);
+          row.appendChild(infoBtn);
+          appListContainer.appendChild(row);
+        }
+      }
+
+      // Screenshot & Fullscreen
+      screenshotBtn.addEventListener('click', () => {
+        if (!lastBitmap) return;
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = `MYM-Remote-${Date.now()}.png`;
+        a.click();
+        showToast('Screenshot သိမ်းဆည်းပြီးပါပြီ');
+      });
+
+      fullscreenBtn.addEventListener('click', () => {
+        const el = $('screenWrapper');
+        if (!document.fullscreenElement) {
+          el.requestFullscreen && el.requestFullscreen();
+        } else {
+          document.exitFullscreen && document.exitFullscreen();
+        }
+      });
+
+      connectBtn.addEventListener('click', connectToPhone);
+      disconnectBtn.addEventListener('click', () => {
+        sendCmd({ type: 'disconnect' });
+        cleanupSession('ချိတ်ဆက်မှု ဖြတ်တောက်ပြီးပါပြီ', false);
+        setAlert('info', 'ချိတ်ဆက်မှုကို ဖြတ်တောက်လိုက်ပါပြီ။');
+      });
+
+      pinInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !connectBtn.disabled) connectToPhone();
+      });
+    })();
+  </script>
+</body>
+</html>

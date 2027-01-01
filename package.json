@@ -1,0 +1,15 @@
+{
+  "name": "mym-pc-remote",
+  "version": "1.0.0",
+  "description": "MYM-PC Remote Support Relay Server & PC Web Controller",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

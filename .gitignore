@@ -1,0 +1,8 @@
+node_modules/
+.env*
+android-app/build/
+*.jks
+dist/*.zip
+dist/*.exe
+releases/
+pc-client/ui/

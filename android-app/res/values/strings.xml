@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MYM-PC Remote</string>
+    <string name="accessibility_desc">MYM-PC Remote Support — PC မှ ဖုန်းကို ခွင့်ပြုချက်ဖြင့် Touch/Swipe/Back/Home ထိန်းချုပ်နိုင်ရန် အသုံးပြုပါသည်။</string>
+</resources>
